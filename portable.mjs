@@ -10,7 +10,10 @@ for(const name of readdirSync('dist/fest')){
 }
 const html=readFileSync('dist/index.html','utf8')
   .replace(/<link rel="stylesheet"[^>]+href="\/([^"]+)"[^>]*>/,(_,path)=>{
-    const css=readFileSync('dist/'+path,'utf8').replace(/\/fest\/([\w.]+)/g,(_,file)=>files[file])
+    const css=readFileSync('dist/'+path,'utf8').replace(/\/fest\/([\w.-]+)/g,(_,file)=>{
+      if(!Object.hasOwn(files,file))throw new Error(`Missing playable stylesheet asset: ${file}`)
+      return files[file]
+    })
     return '<style>'+css+'</style>'
   })
   .replace(/<script type="module"[^>]+src="\/([^"]+)"[^>]*><\/script>/,(_,path)=>{

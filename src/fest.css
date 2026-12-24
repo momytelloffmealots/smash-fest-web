@@ -1,36 +1,103 @@
 @font-face{font-family:Fest;src:url('/fest/font.ttf')}
+@font-face{font-family:Lilita;src:url('/fest/ammo.ttf')}
 body{grid-template-rows:100%;grid-template-columns:100%}
 main{min-height:0;min-width:0}
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none}
 body{margin:0;background:#142f5b;display:grid;place-items:center;height:100dvh;font:clamp(16px,2.5dvh,24px) Fest,Arial;color:white;overflow:hidden}
-main{position:relative;width:min(100%,68dvh);height:100%;background:center/cover url('/fest/sky.webp');box-shadow:0 0 70px #00163599;touch-action:none}
+main{position:relative;width:min(100%,68dvh);height:100%;background:center/cover url('/fest/sky.webp');box-shadow:0 0 70px #00163599;touch-action:none;isolation:isolate}
+main::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 48%,#0003 100%);z-index:1}
 canvas{display:block;width:100%;height:100%;cursor:crosshair}
-header{position:absolute;left:4%;width:92%;display:flex;gap:2%;align-items:center;top:max(2%,env(safe-area-inset-top))}
-button,.ammo{font:inherit;color:white;text-shadow:0 2px #77272a88;background:linear-gradient(#ff7153,#ed213e);border:3px solid white;border-radius:.9em;box-shadow:0 3px #991831,0 5px 5px #18215855,inset 0 3px #ffffff47;text-align:center}
-button{cursor:pointer;min-height:2em;padding:.18em .55em;background:linear-gradient(#3ddfff,#006dea);box-shadow:0 3px #16429a,0 5px 6px #15236855,inset 0 3px #ffffff5c}
-button:active{transform:translateY(3px)}
-button[aria-pressed=true],#next{background:linear-gradient(#ffe963,#ff9d04);box-shadow:0 3px #c54b09,0 5px 5px #15236855,inset 0 3px #ffffff69;color:#762905;text-shadow:0 1px white}
-#normal,#scale{flex:1}
-.ammo{padding:.23em .68em;line-height:1.05}
-small,b{display:block;font-weight:400}
-small{font-size:.74em;color:#fff1a5}
-.ammo b{font-size:1.75em}
-#hint{position:absolute;bottom:2.4%;width:100%;pointer-events:none;text-align:center;text-shadow:0 2px 2px #23304a,0 0 5px #172751;-webkit-text-stroke:3px #183965;paint-order:stroke fill}
+header{
+  position:absolute;
+  inset:max(2%,env(safe-area-inset-top)) 4% auto;
+  display:flex;
+  justify-content:space-between;
+  align-items:start;
+  gap:.65em;
+  z-index:2;
+  pointer-events:none
+}
+.mode-picker{display:flex;gap:.4em;margin-top:.2em;pointer-events:auto}
+button{
+  cursor:pointer;
+  border:0;
+  min-width:0;
+  min-height:2.65em;
+  padding:.45em .8em .55em;
+  background:center/100% 100% no-repeat url('/fest/button-idle.webp');
+  color:#fff;
+  font:800 clamp(12px,3.7vw,16px)/1.2 system-ui,sans-serif;
+  text-shadow:0 1px 2px #371d0b;
+  white-space:nowrap
+}
+button:active{transform:translateY(2px)}
+button:focus-visible{outline:3px solid white;outline-offset:3px;border-radius:.6em}
+button[aria-pressed=true],.result-actions button:first-of-type:not([hidden]),dialog[data-result=lose] #again{
+  background-image:url('/fest/button-active.webp');
+  text-shadow:0 1px 2px #245908
+}
+.ammo{
+  position:relative;
+  width:clamp(52px,19vw,82px);
+  flex:none;
+  aspect-ratio:1152/1034;
+  background:center/contain no-repeat url('/fest/hud-ammo.webp');
+  text-align:center;
+  text-shadow:0 2px 2px #002a67
+}
+.ammo small,.ammo b{display:block;position:absolute;left:0;right:0;font-weight:400;line-height:1}
+.ammo small{top:9%;font:800 clamp(9px,2.8vw,12px)/1.1 system-ui,sans-serif}
+.ammo b{top:46%;font-family:Lilita,Fest,sans-serif;font-size:clamp(21px,7vw,31px)}
+#hint{position:absolute;bottom:2.4%;width:100%;pointer-events:none;text-align:center;text-shadow:0 2px 2px #23304a,0 0 5px #172751;-webkit-text-stroke:3px #183965;paint-order:stroke fill;z-index:2}
 dialog{
-  width:min(85%,340px);
-  padding:clamp(12px,4vw,22px);
-  border:5px solid white;
-  border-radius:1.5em;
-  background:#1646a1;
+  width:min(83vw,328px,61dvh);
+  aspect-ratio:1084/1439;
+  padding:0;
+  border:0;
+  background:center/100% 100% no-repeat url('/fest/result-panel.webp');
   color:white;
   font:600 clamp(14px,4vw,18px)/1.4 system-ui,sans-serif;
   text-align:center;
-  box-shadow:0 6px #0b2369
+  overflow:visible
 }
-dialog::backdrop{background:#0c193c88}
-#result-title{color:#ffdd3b;font-size:1.65em;line-height:1.25;margin:0;text-shadow:0 3px #ac390f}
-#result-summary{margin:.55em 0 1em;white-space:pre-line}
-.result-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:.65em}
-.result-actions button{font-weight:750;padding:.35em .7em}
-@media(max-height:650px){body{font-size:clamp(10px,2.45dvh,15px)}header{top:1%}button,.ammo{border-width:2px}}
-@media(max-width:350px){body{font-size:min(4.6vw,2.4dvh)}}
+dialog::backdrop{background:#080505be}
+#result-title,#result-summary,.result-actions{position:absolute;left:8%;right:8%;margin:0}
+#result-title{
+  top:4%;
+  height:12%;
+  display:grid;
+  place-items:center;
+  color:#fff1b2;
+  font-size:clamp(16px,5vw,25px);
+  line-height:1;
+  text-shadow:0 2px 2px #03265c
+}
+dialog[data-result=win] #result-title{
+  top:-10%;
+  height:31%;
+  background:center/contain no-repeat url('/fest/win-crest.webp');
+  padding-top:.55em;
+  color:#ffe478;
+  text-shadow:0 2px 2px #641705
+}
+#result-summary{
+  inset:23% 14% 48%;
+  display:grid;
+  place-items:center;
+  padding:.25em;
+  color:#493019;
+  white-space:pre-line
+}
+.result-actions{
+  top:66%;
+  bottom:10%;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:.45em
+}
+.result-actions button{min-height:3em}
+@media(max-width:350px),(max-height:510px){
+  .result-actions{flex-wrap:wrap;align-content:center;gap:.15em}
+  .result-actions button{min-height:2.25em}
+}

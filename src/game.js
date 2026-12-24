@@ -8,6 +8,7 @@ import * as C from 'cannon-es'
 import confetti from 'canvas-confetti'
 import stages from './stages.json'
 import {asset,loadArt,material,blockArt,stand,cannon,dial} from './festArt.js'
+import {createEffects} from './vfx.js'
 
 const $=id=>document.getElementById(id)
 const canvas=$('game'), dialog=document.querySelector('dialog')
@@ -15,17 +16,31 @@ const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true})
 renderer.setPixelRatio(Math.min(devicePixelRatio,2))
 renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFSoftShadowMap
+renderer.toneMapping=T.NeutralToneMapping
+renderer.toneMappingExposure=2**.4
 // core.unity uses a level camera at (0, 1.9, -10.5), looking along Unity +Z.
 const camera=new T.PerspectiveCamera(55,1,.3,1000)
 camera.position.set(0,1.9,10.5)
 const scene=new T.Scene()
-const sun=new T.DirectionalLight(0xfff2d4,2.05)
-sun.position.set(-4,8,5)
+// core.unity's white directional light, converted from Unity's forward axis.
+// Three's Phong diffuse divides the intensity by pi.
+const sun=new T.DirectionalLight(0xffffff,Math.PI)
+sun.target.position.set(0,0,2.5)
+sun.position.copy(sun.target.position).add(new T.Vector3(.3214,.7660,.5567).multiplyScalar(12))
 sun.castShadow=true
 sun.shadow.mapSize.set(1024,1024)
-Object.assign(sun.shadow.camera,{left:-4,right:4,top:5,bottom:-3,far:25})
+Object.assign(sun.shadow.camera,{left:-6,right:6,top:7,bottom:-6,far:25})
+sun.shadow.bias=-.00015
 sun.shadow.normalBias=.009
-scene.add(new T.HemisphereLight(0xfffaff,0xffddd2,1.85),sun)
+scene.add(new T.AmbientLight(0xffffff,Math.PI*.38),sun,sun.target)
+const shadowGround=new T.Mesh(
+  new T.PlaneGeometry(28,28),
+  new T.ShadowMaterial({opacity:.27})
+)
+shadowGround.rotation.x=-Math.PI/2
+shadowGround.position.y=-.42
+shadowGround.receiveShadow=true
+scene.add(shadowGround)
 const sounds={}
 for(const name of ['shot','hit','boxHit','clack','crush','glass','wood','win','lose']){
   sounds[name]=new Audio(asset(name+(name==='shot'?'.mp3':'.ogg')))
@@ -38,19 +53,18 @@ function play(name,volume=.5){
 }
 
 const ballGeo=new T.SphereGeometry(radius,20,16)
-const trailGeo=new T.ConeGeometry(.085,1.05,10)
-const trailMat=new T.MeshBasicMaterial({color:0xfff3bc,transparent:true,opacity:.42,depthWrite:false})
-const chipGeo=new T.BoxGeometry(.07,.07,.07)
 const ray=new T.Raycaster(), target=new T.Vector3()
 const aimOrigin=new C.Vec3(), aimEnd=new C.Vec3(), aimHit=new C.RaycastResult()
 const cannonPosition=new T.Vector3(0,1,8.62)
 const aimRange=13
 const game=new T.Group()
-scene.add(game)
-let gun,world,stage,index,blocks,balls,particles,gauge,total,weight,shown,ammo,quiet,ended,pointer,kick,shake
+const effects=createEffects()
+scene.add(game,effects.root)
+let gun,world,stage,index,blocks,balls,gauge,total,weight,shown,ammo,quiet,ended,pointer,kick,shake
 let clackDelay,hardest
 const scaleStart=stages.findIndex(stage=>stage.goal)
 const isLastStage=()=>index===(stage.goal?stages.length:scaleStart)-1
+const canShoot=()=>!ended&&ammo>0&&blocks.length>0&&(!stage.goal||weight>=stage.goal[0])
 const height=()=>stage.goal?1.25:.75
 const sizes={1:[1.65,1.12],2:[3.2,.65],3:[3.2,.65],11:[3.2,.65],15:[4.25,1.58],25:[4.25,1.25]}
 const masses={can:[1],jar:[.9],star:[1.5,2,2.5,3],tin:[1,1.25,1.5,2]}
@@ -82,6 +96,7 @@ function start(i){
   gauge?.dispose()
   gauge=null
   game.clear()
+  effects.reset()
   index=i
   stage=stages[i]
   ammo=stage.ammo
@@ -89,7 +104,6 @@ function start(i){
   quiet=kick=shake=clackDelay=hardest=0
   blocks=[]
   balls=[]
-  particles=[]
   world=makeWorld()
   const ground=groundBody()
   world.addBody(ground)
@@ -140,43 +154,31 @@ function aim(e){
     target.copy(aimHit.hitPointWorld)
   }
 }
-function burst(point,colors,count,speed){
-  for(let i=0;i<count;i++){
-    const mesh=new T.Mesh(chipGeo,material(colors[i%colors.length]))
-    mesh.position.copy(point)
-    const v=new T.Vector3(Math.random()-.5,Math.random(),Math.random()-.5).multiplyScalar(speed)
-    particles.push({mesh,v,life:.23+Math.random()*.24})
-    game.add(mesh)
-  }
-}
 function impact(ball,other){
   const p=collideShot(world,ball,other,blocks)
-  ball.trail.visible=false
+  effects.impact(p,Boolean(other.item))
   if(!other.item){
-    burst(p,[0xffde38,0xffffff],5,1.8)
     play('clack',.35)
     return
   }
   shake=.085
-  burst(p,[0xffde38,0xffffff,0xff7314],14,3.6)
   play(other.item.kind==='star'?'boxHit':'hit',.7)
 }
 function shoot(){
+  if(!canShoot())return
   gun.group.lookAt(target)
   const muzzle=gun.muzzle.getWorldPosition(new T.Vector3())
   const dir=target.clone().sub(muzzle).normalize()
   const position=new C.Vec3().copy(muzzle)
   const velocity=new C.Vec3().copy(dir).scale(launchSpeed)
   const mesh=new T.Mesh(ballGeo,material('ball'))
-  const trail=new T.Mesh(trailGeo,trailMat)
-  trail.position.copy(dir).multiplyScalar(-.6)
-  trail.quaternion.setFromUnitVectors(new T.Vector3(0,-1,0),dir)
-  mesh.add(trail)
+  const trail=effects.newTrail()
   mesh.castShadow=true
   mesh.position.copy(position)
   game.add(mesh)
   balls.push({position,velocity,mesh,trail,life:freeFlightLifetime})
-  burst(position,[0xffca20,0xfff8c1],10,1.3)
+  effects.sampleTrail(trail,position,0)
+  effects.muzzle(muzzle,dir)
   kick=.19
   ammo--
   quiet=0
@@ -185,6 +187,7 @@ function shoot(){
 }
 function finish(win,reason){
   ended=true
+  dialog.dataset.result=win?'win':'lose'
   pointer=null
   play(win?'win':'lose')
   if(win)confetti({particleCount:95,spread:75,origin:{y:.65}})
@@ -206,6 +209,7 @@ function simulate(dt){
     const b=balls[i]
     b.life-=dt
     if(b.life<=0){
+      if(b.trail)b.trail.active=false
       if(b.body)remove(b,balls,i)
       else{
         game.remove(b.mesh)
@@ -230,22 +234,34 @@ function simulate(dt){
   for(const b of balls){
     b.mesh.position.copy(b.body?.position??b.position)
     if(b.body)b.mesh.quaternion.copy(b.body.quaternion)
+    effects.sampleTrail(b.trail,b.mesh.position,dt)
   }
   for(let i=blocks.length-1;i>=0;i--){
     const b=blocks[i],p=b.body.position
     if(!b.broken)continue
+    remove(b,blocks,i)
     if(b.kind==='jar'||b.kind==='star'){
-      burst(p,b.kind==='jar'?[0xff8d13,0xffefb0]:[0xffc130,0xa63a0b],9,2.6)
+      effects.shatter(p,b.body.velocity,b.kind)
       play(b.kind==='jar'?'glass':'wood',.28)
-    }else if(quiet>.07)play('crush',.18)
+    }else{
+      b.mesh.position.copy(p)
+      b.mesh.quaternion.copy(b.body.quaternion)
+      effects.crush(b.mesh)
+      if(quiet>.07)play('crush',.18)
+    }
     weight=Math.round((weight-b.body.mass)*100)/100
     quiet=0
-    remove(b,blocks,i)
     updateHud()
   }
   if(ended||ammo===stage.ammo)return
-  if(!stage.goal&&!blocks.length)return finish(true)
-  if(stage.goal&&weight<stage.goal[0])return finish(false,'Quá nhẹ!')
+  if(!stage.goal&&!blocks.length){
+    if(quiet>=.5)finish(true)
+    return
+  }
+  if(stage.goal&&weight<stage.goal[0]){
+    if(quiet>=.5)finish(false,'Quá nhẹ!')
+    return
+  }
   if(quiet<1.5||balls.length)return
   if(blocks.some(b=>b.body.velocity.lengthSquared()>.1)&&quiet<4)return
   if(stage.goal&&weight<=stage.goal[1])return finish(true)
@@ -265,15 +281,6 @@ function frame(){
     mesh.position.copy(body.position)
     mesh.quaternion.copy(body.quaternion)
   }
-  for(let i=particles.length-1;i>=0;i--){
-    const p=particles[i]
-    p.life-=dt
-    p.v.y-=8*dt
-    p.mesh.position.addScaledVector(p.v,dt)
-    p.mesh.rotation.x+=dt*10
-    p.mesh.scale.setScalar(Math.max(0,p.life*3))
-    if(p.life<=0){game.remove(p.mesh);particles.splice(i,1)}
-  }
   if(gauge){
     shown=T.MathUtils.damp(shown,weight,5,dt)
     gauge.draw(shown)
@@ -281,6 +288,8 @@ function frame(){
   kick*=Math.exp(-dt*14)
   shake*=Math.exp(-dt*16)
   game.position.y=shake*Math.sin(clock.elapsedTime*85)
+  effects.root.position.y=game.position.y
+  effects.update(dt,camera)
   gun.group.lookAt(target)
   gun.tube.position.x=kick*600
   gun.tube.scale.set(1-kick*.8,1+kick*.42,1+kick*.42)
@@ -300,7 +309,7 @@ async function init(){
   $('next').onclick=()=>start(isLastStage()?(stage.goal?scaleStart:0):index+1)
   dialog.oncancel=e=>e.preventDefault()
   canvas.onpointerdown=e=>{
-    if(ended||!ammo||pointer!=null||e.button!==0)return
+    if(!canShoot()||pointer!=null||e.button!==0)return
     pointer=e.pointerId
     canvas.setPointerCapture(pointer)
     aim(e)
