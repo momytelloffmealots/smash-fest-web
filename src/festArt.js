@@ -38,7 +38,11 @@ export async function loadArt(){
   }
   if(offset!==data.byteLength)throw new Error('Unexpected model data size')
   const loader = new T.TextureLoader()
-  await Promise.all('can tin double triple quad jar star barrel wheels ball wood stripe'.split(' ').map(async name=>{
+  const textureNames=new Set([
+    ...'can tin tin-accent double triple triple-accent quad jar barrel wheels ball'.split(' '),
+    ...parts.flatMap(part=>part.materials??[])
+  ])
+  await Promise.all([...textureNames].map(async name=>{
     const map = await loader.loadAsync(asset(name+'.webp'))
     map.colorSpace = T.SRGBColorSpace
     map.wrapS = map.wrapT = T.RepeatWrapping
@@ -58,24 +62,23 @@ function model(key,...keys){
   return mesh
 }
 
-const starShape=new T.Shape()
-for(let i=0;i<10;i++){
-  const angle=i*Math.PI/5, r=i%2?.077:.15
-  starShape[i?'lineTo':'moveTo'](Math.sin(angle)*r,Math.cos(angle)*r)
-}
-const emblem=new T.ShapeGeometry(starShape)
-
 export function blockArt(kind,n){
   let mesh
+  const group=new T.Group()
+  if(kind==='star'){
+    const part=parts.find(part=>part.file==='Star'+n)
+    mesh=model(part.file+'/'+part.name,...part.materials)
+    if(n>1)mesh.rotation.z=Math.PI/2
+    group.add(mesh)
+    return group
+  }
   if(kind==='can') mesh=model('CarnivalTinCanTheoYCacBofbx/Cylinder003','can')
-  if(kind==='star') mesh=n===1?model('WoodStar(new)/Cube','star'):
-    model(n===2?'WoodStar1x2/1x2Nhe':'WoodStar1x4/1x4',0xd3440c,0xffb421)
   if(kind==='jar') mesh=model('LuPheCoMat/HopXuatGoc001','jar')
   if(kind==='tin'){
     const suffix = n===1?'/Cube':`1x${n}/1x${n}`
-    mesh=model('CarnivalTinBox'+suffix,{1:'tin',2:'double',3:'triple',4:'quad'}[n],0xb8c5dc)
+    const textures={1:['tin','tin-accent'],2:['double','double'],3:['triple','triple-accent'],4:['quad','quad']}
+    mesh=model('CarnivalTinBox'+suffix,...textures[n])
   }
-  const group=new T.Group()
   const bounds=new T.Box3().setFromObject(mesh)
   const size=bounds.getSize(new T.Vector3())
   mesh.scale.set(.5/size.x,.5*n/size.y,.5/size.z)
@@ -85,36 +88,16 @@ export function blockArt(kind,n){
     mesh.rotation.z=Math.PI/2
   }
   group.add(mesh)
-  if(kind==='star'&&n>1){
-    const badge=new T.Mesh(emblem,material(0xffe649))
-    badge.position.z=.251
-    group.add(badge)
-  }
   return group
 }
 
-export function stand(width,depth,digital){
+export function stand(prefab){
   const group=new T.Group()
-  if(!digital){
-    group.rotation.y=Math.PI/2
-    const base=new T.Group()
-    for(const [name,color] of Object.entries({Cylinder:0xde213b,Cylinder001:0xffb813,Cylinder002:'stripe',Cylinder003:0xffba00})){
-      base.add(model('Pedestal/'+name,color))
-    }
-    const top=model('Pedestal/Cube','wood',0xf31739)
-    top.scale.set(depth/2.32,.5,width/6)
-    base.scale.setScalar(.5)
-    group.add(top,base)
-    top.position.y=base.position.y=-.75
-  }else{
-    group.rotation.y=Math.PI
-    const tray=model('WeighScales(NoP)/BeDo',0xf81d34,0xffb914)
-    tray.scale.set(width/6,.65,depth/2.56)
-    tray.position.y=-1.42*.65
-    const body=model('WeighScales(NoP)/Can',0xd80e24,0xffc316)
-    body.scale.setScalar(.72)
-    body.position.y=-.87
-    group.add(tray,body)
+  for(const part of parts.filter(part=>part.file===prefab)){
+    const mesh=model(part.file+'/'+part.name,...part.materials)
+    mesh.name=part.name
+    if(part.pivot)mesh.position.fromArray(part.pivot)
+    group.add(mesh)
   }
   return group
 }
@@ -133,61 +116,47 @@ export function cannon(){
   return {group,tube,muzzle}
 }
 
-export function dial([min,max],total){
+export function dial(scale,[min,max],total){
+  const needle=scale.getObjectByName('SingleSting')
+  const angle=value=>Math.PI*(1-T.MathUtils.clamp(value/total,0,1))
+  const targetZone=new T.Mesh(
+    new T.RingGeometry(.19,.63,32,1,angle(max),angle(min)-angle(max)),
+    new T.MeshBasicMaterial({color:0x78f800,transparent:true,opacity:.58,depthWrite:false,toneMapped:false})
+  )
+  targetZone.position.set(needle.position.x,needle.position.y,.892)
+  scale.add(targetZone)
   const canvas=document.createElement('canvas')
-  canvas.width=512
-  canvas.height=320
+  canvas.width=256
+  canvas.height=64
   const ctx=canvas.getContext('2d')
   const map=new T.CanvasTexture(canvas)
   map.colorSpace=T.SRGBColorSpace
-  const mesh=new T.Mesh(new T.PlaneGeometry(1.45,.906),new T.MeshBasicMaterial({map,transparent:true}))
-  mesh.position.set(0,-.85,.82)
-  const angle=v=>Math.PI*(1+v/total)
+  const mesh=new T.Mesh(new T.PlaneGeometry(.84,.21),new T.MeshBasicMaterial({map,transparent:true}))
+  mesh.position.set(0,-.096,.922)
+  scale.add(mesh)
   let last
   function draw(value){
+    needle.rotation.z=angle(value)
     const label=value.toFixed(1)+' kg'
     if(last===label)return
     last=label
-    ctx.clearRect(0,0,512,320)
-    function sector(color,r,from=0,to=total){
-      ctx.fillStyle=color
-      ctx.beginPath()
-      ctx.moveTo(256,248)
-      ctx.arc(256,248,r,angle(from),angle(to))
-      ctx.fill()
-    }
-    sector('#92212a',248)
-    sector('#fff7dc',234)
-    sector('#ffbc28',211)
-    sector('#72df16',211,min,max)
-    for(let i=0;i<=20;i++){
-      ctx.save()
-      ctx.translate(256,248)
-      ctx.rotate(Math.PI*i/20)
-      ctx.fillStyle='#9b3030'
-      ctx.fillRect(-220,-3,i%5?19:35,6)
-      ctx.restore()
-    }
-    ctx.save()
-    ctx.translate(256,248)
-    ctx.rotate(angle(value))
-    ctx.fillStyle='#cb122b'
-    ctx.beginPath()
-    ctx.moveTo(197,0)
-    ctx.lineTo(0,-16)
-    ctx.lineTo(0,16)
-    ctx.fill()
-    ctx.restore()
-    ctx.fillStyle='#28195b'
-    ctx.beginPath()
-    ctx.roundRect(106,220,300,94,28)
-    ctx.fill()
-    ctx.fillStyle='#fff'
-    ctx.font='74px Fest, sans-serif'
+    ctx.clearRect(0,0,256,64)
+    ctx.font='52px Fest, sans-serif'
     ctx.textAlign='center'
-    ctx.fillText(label,256,292)
+    ctx.textBaseline='middle'
+    ctx.strokeStyle='#211520'
+    ctx.lineWidth=6
+    ctx.strokeText(label,128,33,242)
+    ctx.fillStyle='#fff'
+    ctx.fillText(label,128,33,242)
     map.needsUpdate=true
   }
   draw(total)
-  return {mesh,draw,dispose(){map.dispose();mesh.geometry.dispose();mesh.material.dispose()}}
+  return {draw,dispose(){
+    map.dispose()
+    mesh.geometry.dispose()
+    mesh.material.dispose()
+    targetZone.geometry.dispose()
+    targetZone.material.dispose()
+  }}
 }

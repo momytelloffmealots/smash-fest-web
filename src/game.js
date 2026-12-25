@@ -65,9 +65,12 @@ let clackDelay,hardest
 const scaleStart=stages.findIndex(stage=>stage.goal)
 const isLastStage=()=>index===(stage.goal?stages.length:scaleStart)-1
 const canShoot=()=>!ended&&ammo>0&&blocks.length>0&&(!stage.goal||weight>=stage.goal[0])
-const height=()=>stage.goal?1.25:.75
-const sizes={1:[1.65,1.12],2:[3.2,.65],3:[3.2,.65],11:[3.2,.65],15:[4.25,1.58],25:[4.25,1.25]}
 const masses={can:[1],jar:[.9],star:[1.5,2,2.5,3],tin:[1,1.25,1.5,2]}
+const supports={
+  Scale:{width:4.5,depth:2.556,top:1.25},
+  Pedestal23:{width:1.5,depth:1.16,top:.75},
+  Pedestal16:{width:3,depth:.58,top:.75}
+}
 
 function resize(){
   const w=canvas.clientWidth,h=canvas.clientHeight
@@ -78,15 +81,16 @@ function resize(){
 }
 
 function platform(){
-  const [w,d]=sizes[stage.id]
-  const depth={2:1.5,15:-1.75,25:-1.5}[stage.id]??0
-  const model=stand(w,d,stage.goal)
-  model.position.set(0,height(),depth)
+  const prefab=stage.goal?'Scale':stage.id===1?'Pedestal23':'Pedestal16'
+  const {width,depth,top}=supports[prefab]
+  const z=stage.goal?-2:stage.id===2?1.5:0
+  const model=stand(prefab)
+  model.position.z=z
   game.add(model)
-  const body=platformBody(w,d)
-  body.position.set(0,height()-.058,depth)
+  const body=platformBody(width,depth)
+  body.position.set(0,top-.058,z)
   world.addBody(body)
-  return depth
+  return model
 }
 function start(i){
   dialog.close()
@@ -107,7 +111,7 @@ function start(i){
   world=makeWorld()
   const ground=groundBody()
   world.addBody(ground)
-  const platformDepth=platform()
+  const supportModel=platform()
   for(const [kind,n,x,y,z] of stage.items){
     const body=blockBody(kind,n,masses[kind][n-1])
     body.position.set(x,y,z)
@@ -127,10 +131,7 @@ function start(i){
   }
   total=weight=shown=blocks.reduce((s,b)=>s+b.body.mass,0)
   if(stage.goal){
-    gauge=dial(stage.goal,total)
-    gauge.mesh.position.y+=height()
-    gauge.mesh.position.z+=platformDepth
-    game.add(gauge.mesh)
+    gauge=dial(supportModel,stage.goal,total)
   }
   $('normal').setAttribute('aria-pressed',!stage.goal)
   $('scale').setAttribute('aria-pressed',!!stage.goal)
@@ -191,8 +192,9 @@ function finish(win,reason){
   pointer=null
   play(win?'win':'lose')
   if(win)confetti({particleCount:95,spread:75,origin:{y:.65}})
+  $('result-level').textContent='Màn '+stage.id
   dialog.querySelector('h1').textContent=win?'Tuyệt vời!':reason
-  dialog.querySelector('p').textContent=stage.goal?`Còn ${weight.toFixed(1)} kg\nMục tiêu ${stage.goal.join('–')} kg`:
+  $('result-summary').textContent=stage.goal?`Còn ${weight.toFixed(1)} kg\nMục tiêu ${stage.goal.join('–')} kg`:
     'Đã hạ '+(stage.items.length-blocks.length)+'/'+stage.items.length+' khối'
   $('next').hidden=!win
   $('next').textContent=isLastStage()?'Chơi từ đầu':'Màn tiếp'
