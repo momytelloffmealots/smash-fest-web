@@ -60,7 +60,7 @@ const aimRange=13
 const game=new T.Group()
 const effects=createEffects()
 scene.add(game,effects.root)
-let gun,world,stage,index,blocks,balls,gauge,total,weight,shown,ammo,quiet,ended,pointer,kick,shake
+let gun,world,ground,stage,index,blocks,balls,gauge,total,weight,shown,ammo,quiet,ended,pointer,kick,shake
 let clackDelay,hardest
 const scaleStart=stages.findIndex(stage=>stage.goal)
 const isLastStage=()=>index===(stage.goal?stages.length:scaleStart)-1
@@ -109,7 +109,7 @@ function start(i){
   blocks=[]
   balls=[]
   world=makeWorld()
-  const ground=groundBody()
+  ground=groundBody()
   world.addBody(ground)
   const supportModel=platform()
   for(const [kind,n,x,y,z] of stage.items){
@@ -124,7 +124,7 @@ function start(i){
     body.item=item
     body.addEventListener('collide',e=>{
       const speed=Math.abs(e.contact.getImpactVelocityAlongNormal())
-      if(e.body===ground||(kind==='jar'&&speed>=3.6))item.broken=true
+      if(kind==='jar'&&speed>=3.6)item.broken=true
       if(e.body.item)hardest=Math.max(hardest,speed)
     })
     blocks.push(item)
@@ -221,13 +221,20 @@ function simulate(dt){
     }
     if(!b.body){
       b.velocity.scale(Math.exp(-dt),b.velocity)
-      if(b.life<=freeFlightLifetime-gravityDelay)b.velocity.y+=gravity*dt
+      const fallingTime=Math.min(dt,Math.max(0,freeFlightLifetime-b.life-gravityDelay))
+      b.velocity.y+=gravity*fallingTime
       const hit=advanceShot(b,world.bodies,dt)
       if(hit)impact(b,hit)
     }
   }
   hardest=0
   world.step(dt)
+  // Ground contacts can share a step with other removals. Read the contacts
+  // directly so a shifted body index cannot suppress a block's landing effect.
+  for(const {bi,bj} of world.contacts){
+    const landed=bi===ground?bj.item:bj===ground?bi.item:null
+    if(landed)landed.broken=true
+  }
   clackDelay-=dt
   if(hardest>2&&clackDelay<=0){
     play('clack',Math.min(.38,.055*hardest))
@@ -241,14 +248,17 @@ function simulate(dt){
   for(let i=blocks.length-1;i>=0;i--){
     const b=blocks[i],p=b.body.position
     if(!b.broken)continue
-    remove(b,blocks,i)
     if(b.kind==='jar'||b.kind==='star'){
+      remove(b,blocks,i)
       effects.shatter(p,b.body.velocity,b.kind)
       play(b.kind==='jar'?'glass':'wood',.28)
     }else{
       b.mesh.position.copy(p)
       b.mesh.quaternion.copy(b.body.quaternion)
-      effects.crush(b.mesh)
+      blocks.splice(i,1)
+      game.remove(b.mesh)
+      b.body.item=null
+      effects.crush(b.mesh,b.kind,b.body)
       if(quiet>.07)play('crush',.18)
     }
     weight=Math.round((weight-b.body.mass)*100)/100
@@ -276,7 +286,7 @@ function frame(){
   const dt=Math.min(.08,clock.getDelta())
   accumulator+=dt
   while(accumulator>=1/120){
-    if(ammo<stage.ammo&&(!ended||balls.length))simulate(1/120)
+    if(ammo<stage.ammo&&(!ended||balls.length||effects.hasDebris()))simulate(1/120)
     accumulator-=1/120
   }
   for(const {body,mesh} of blocks){
